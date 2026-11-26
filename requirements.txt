@@ -1,0 +1,11 @@
+# Engine: Whisper large-v3-turbo on Apple Silicon GPU.
+mlx>=0.16
+mlx-whisper>=0.4.0
+
+# Voice activity detection (pulls PyTorch, runs in its own process).
+silero-vad>=5.0
+
+numpy
+
+# Ships a static ffmpeg binary, so no Homebrew step is needed.
+imageio-ffmpeg

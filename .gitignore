@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+
+# generated transcripts and samples
+examples/*.aiff
+examples/*.wav
+examples/*.txt
+examples/*.srt
+test/
+*.txt.bak
