@@ -54,6 +54,8 @@ trascrivi memo.m4a --out ~/Desktop       # write output elsewhere
 trascrivi podcast.mp3 --no-srt -q        # text only, quiet
 trascrivi call.m4a --no-vad              # disable silence skipping
 trascrivi big.mp4 --model mlx-community/whisper-small-mlx
+trascrivi lecture.m4a --denoise         # quiet or noisy recording
+trascrivi lab.mp4 --prompt "biomechanics, EMG, gait cycle"
 ```
 
 | Flag | Meaning |
@@ -64,12 +66,63 @@ trascrivi big.mp4 --model mlx-community/whisper-small-mlx
 | `--no-srt` | Skip subtitle generation |
 | `--no-vad` | Disable Silero VAD (faster on dense speech, more hallucinations in silence) |
 | `-q, --quiet` | No progress output |
+| `--denoise` | High-pass + FFT denoise + loudness normalisation for quiet/noisy audio |
+| `--enhance rnnoise` | Neural denoise (RNNoise) instead of `--denoise`; needs a model, see below |
+| `--prompt TEXT` | Seed the decoder with technical vocabulary, names, jargon |
+| `--temperature LIST` | Fallback schedule, e.g. `0.0,0.2,0.4` (default `0.0`) |
+| `--condition` | Feed each chunk the previous text as context |
 
 Each input `file.mp3` produces `file.txt` and `file.srt`. The final line reports measured speed:
 
 ```text
 [interview.m4a] audio 00:51:12 (speech 00:44:03) time 00:04:41 = 10.9x -> interview.txt
 ```
+
+### Quiet or noisy audio
+
+A phone recording from the back of a room can sit around -35 dB with hiss on top.
+Silero VAD then sees no speech at all and the output is empty. `--denoise` puts a
+high-pass filter, FFT denoise, dynamic normalisation and a limiter in front of the
+WAV conversion, which reliably rescues those files:
+
+```bash
+trascrivi lecture.m4a --denoise -l en
+```
+
+`--enhance rnnoise` uses the neural denoiser instead. It handles heavy broadband
+noise better, but it also colours clean audio (in a test on the bundled sample it
+turned "Mac" into "smack"), so try `--denoise` first. To enable it, drop any
+RNNoise model at the default path (or point `RNNOISE_MODEL` somewhere else):
+
+```bash
+mkdir -p ~/.local/share/rnnoise
+curl -L -o ~/.local/share/rnnoise/std.rnnn \
+  https://raw.githubusercontent.com/GregorR/rnnoise-models/master/somnolent-hogwash-2018-09-01/sh.rnnn
+```
+
+For long technical lectures, `--prompt` is cheap and often worth more than either
+denoiser: one line of domain vocabulary stops most of the "similar sounding word"
+errors.
+
+### Low-memory Macs (8 GB)
+
+The full-precision model needs ~3 GB of weights, and the VAD process pulls PyTorch
+next to it; on 8 GB machines that pushes the system into swap and turns a one-hour
+file into a two-hour job. An 8-bit conversion keeps essentially the same output and
+fits comfortably:
+
+```bash
+mkdir -p ~/.local/share/whisper-models/large-v3-8bit
+cd ~/.local/share/whisper-models/large-v3-8bit
+curl -LO https://huggingface.co/mlx-community/whisper-large-v3-8bit/resolve/main/config.json
+curl -LO https://huggingface.co/mlx-community/whisper-large-v3-8bit/resolve/main/multilingual.tiktoken
+curl -L -o weights.safetensors https://huggingface.co/mlx-community/whisper-large-v3-8bit/resolve/main/model.safetensors
+trascrivi long.m4a --model ~/.local/share/whisper-models/large-v3-8bit
+```
+
+`mlx-whisper` looks for `weights.safetensors`, while the Hugging Face repo ships
+`model.safetensors`; the last `curl` just saves it under the expected name.
+Measured on an 8 GB M1: 76 minutes of speech in ~11 minutes (~6x realtime).
 
 ### Folder watcher
 
@@ -91,7 +144,7 @@ Open `http://localhost:8790/t/change-me/` on the Mac, or the same URL with the M
 ## How it works
 
 ```text
-any audio/video ──► ffmpeg ──► 16 kHz mono WAV
+any audio/video ──► ffmpeg ──► 16 kHz mono WAV  (optional --denoise here)
                                    │
                                    ▼
                         Silero VAD (speech intervals)

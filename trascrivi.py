@@ -2,10 +2,14 @@
 """Audio/video -> text and subtitles, 100% local (MLX, Apple Silicon GPU).
 
 Usage:
-  trascrivi FILE [FILE...] [-l en] [--out DIR] [--model ...] [--no-vad] [--no-srt] [-q]
+  trascrivi FILE [FILE...] [-l en] [--out DIR] [--model ...] [--prompt TEXT]
+                 [--denoise | --enhance rnnoise] [--no-vad] [--no-srt] [-q]
 
 - Engine: whisper large-v3-turbo on Metal via MLX (~10-15x realtime on M1)
 - Silero VAD skips silence (faster, no hallucinations in empty audio)
+- --denoise rescues quiet/noisy recordings; --enhance rnnoise uses a neural
+  denoiser instead (needs a std.rnnn model, see README)
+- --prompt biases decoding toward technical vocabulary / names
 - Output: FILE.txt + FILE.srt next to the input (or in --out)
 """
 import argparse
@@ -57,10 +61,22 @@ FFMPEG = ffmpeg_bin()
 os.environ["PATH"] = str(Path(FFMPEG).parent) + os.pathsep + os.environ.get("PATH", "")
 
 
-def to_wav16k(src, dst):
-    p = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
-                        "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dst)],
-                       capture_output=True, text=True)
+RNNOISE_MODEL = Path(os.environ.get("RNNOISE_MODEL")
+                      or Path.home() / ".local/share/rnnoise/std.rnnn")
+RNNOISE_AF = ("highpass=f=80,arnndn=m=" + str(RNNOISE_MODEL) + ","
+              "dynaudnorm=p=0.95:f=400:g=15:m=12,alimiter=limit=0.97")
+DENOISE_AF = ("highpass=f=100,afftdn=nf=-40,"
+              "dynaudnorm=p=0.95:f=400:g=15:m=12,alimiter=limit=0.97")
+
+
+def to_wav16k(src, dst, denoise=False, af=None):
+    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-vn"]
+    if af:
+        cmd += ["-af", af]
+    elif denoise:
+        cmd += ["-af", DENOISE_AF]
+    cmd += ["-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dst)]
+    p = subprocess.run(cmd, capture_output=True, text=True)
     if p.returncode != 0:
         raise SystemExit(f"ffmpeg cannot decode {src}:\n{p.stderr.strip()[:600]}")
 
@@ -99,9 +115,24 @@ def main():
     ap.add_argument("--out", default=None, help="output folder (default: next to the audio file)")
     ap.add_argument("--srt", dest="srt", action="store_true", default=True)
     ap.add_argument("--no-srt", dest="srt", action="store_false")
+    ap.add_argument("--prompt", default=None,
+                    help="context / technical vocabulary fed to the decoder")
+    ap.add_argument("--temperature", default="0.0",
+                    help="fallback schedule, e.g. 0.0,0.2,0.4")
+    ap.add_argument("--condition", action="store_true",
+                    help="use previous text as context for the next chunk")
+    ap.add_argument("--enhance", default=None, choices=["rnnoise"],
+                    help="neural denoise instead of the afftdn filter")
+    ap.add_argument("--denoise", action="store_true",
+                    help="noise reduction + normalisation for quiet/noisy audio")
     ap.add_argument("--no-vad", dest="vad", action="store_false", default=True)
     ap.add_argument("--quiet", "-q", action="store_true")
     a = ap.parse_args()
+    a.temps = tuple(float(x) for x in str(a.temperature).split(",") if x.strip())
+    if a.enhance == "rnnoise" and not RNNOISE_MODEL.exists():
+        raise SystemExit(f"--enhance rnnoise needs an RNNoise model at {RNNOISE_MODEL} "
+                         f"(or set RNNOISE_MODEL); see README")
+    a.af = RNNOISE_AF if a.enhance == "rnnoise" else None
 
     import mlx_whisper
 
@@ -121,7 +152,7 @@ def main():
         dest = outdir or src.parent
         with tempfile.TemporaryDirectory(prefix="trascrivi-") as td:
             wav = Path(td) / "full.wav"
-            to_wav16k(src, wav)
+            to_wav16k(src, wav, denoise=a.denoise, af=a.af)
 
             duration = 0.0
             limits = None
@@ -166,8 +197,9 @@ def main():
                 r = mlx_whisper.transcribe(
                     str(piece), path_or_hf_repo=a.model,
                     language=None if a.language in ("auto", "") else a.language,
-                    verbose=None, condition_on_previous_text=False,
-                    word_timestamps=False, temperature=0.0,
+                    verbose=None, condition_on_previous_text=a.condition,
+                    word_timestamps=False, temperature=a.temps,
+                    initial_prompt=(a.prompt or None),
                 )
                 for s in r.get("segments") or []:
                     txt = (s.get("text") or "").strip()
