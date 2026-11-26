@@ -68,7 +68,7 @@ trascrivi big.mp4 --model mlx-community/whisper-small-mlx
 Each input `file.mp3` produces `file.txt` and `file.srt`. The final line reports measured speed:
 
 ```text
-[interview.m4a] audio 00:51:12 (parlato 00:44:03) tempo 00:04:41 = 10.9x -> interview.txt
+[interview.m4a] audio 00:51:12 (speech 00:44:03) time 00:04:41 = 10.9x -> interview.txt
 ```
 
 ### Folder watcher
@@ -104,6 +104,7 @@ any audio/video ──► ffmpeg ──► 16 kHz mono WAV
 ```
 
 - VAD runs in a **separate process** (it needs PyTorch): the speech detector's memory is released immediately instead of sitting next to MLX for the whole session.
+- VAD thresholds are tuned slightly below the Silero defaults (`0.35`, 150 ms minimum speech) because short opening words like "Hello." otherwise get cut before the first detected interval.
 - Only the spoken intervals are sent to the model, so silence costs nothing and produces no phantom text.
 - Segments are padded around detected speech, then the model's own timestamps are used for the SRT.
 - Long files are processed in chunks so memory stays flat.
@@ -122,7 +123,8 @@ Small models (`whisper-small-mlx`, `whisper-medium-mlx`) trade accuracy for roug
 ## Project layout
 
 ```text
-trascrivi      CLI entry point (argparse, ffmpeg conversion, SRT writing)
+trascrivi      launcher: runs trascrivi.py with the repo's virtualenv
+trascrivi.py   CLI entry point (argparse, ffmpeg conversion, SRT writing)
 vad.py         Silero VAD helper, prints JSON speech intervals
 watch.py       folder watcher with dedupe state
 server.py      stdlib HTTP server + single-page upload UI

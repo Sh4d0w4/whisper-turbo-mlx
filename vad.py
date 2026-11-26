@@ -12,8 +12,8 @@ if ch > 1:
     audio = audio.reshape(-1, ch)[:, 0]
 model = load_silero_vad()
 ts = get_speech_timestamps(audio, model, sampling_rate=sr,
-                           threshold=0.5, min_speech_duration_ms=250,
-                           min_silence_duration_ms=600, speech_pad_ms=120,
+                           threshold=0.35, min_speech_duration_ms=150,
+                           min_silence_duration_ms=600, speech_pad_ms=200,
                            return_seconds=False)
 print(json.dumps({"sr": sr, "duration": len(audio)/sr,
                   "segments": [[t["start"]/sr, t["end"]/sr] for t in ts]}))

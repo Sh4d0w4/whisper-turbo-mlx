@@ -15,7 +15,23 @@ for arg in "$@"; do
   esac
 done
 
-PY="${PYTHON:-python3}"
+# Find a Python >= 3.10: macOS ships 3.9 as /usr/bin/python3, so plain
+# "python3" is often too old. $PYTHON overrides the search.
+PY=""
+for cand in "${PYTHON:-}" python3.13 python3.12 python3.11 python3.10 python3; do
+  [ -n "$cand" ] || continue
+  if command -v "$cand" >/dev/null 2>&1 &&
+     "$cand" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
+    PY="$cand"
+    break
+  fi
+done
+if [ -z "$PY" ]; then
+  echo "error: Python 3.10+ not found (tried python3.13 .. python3)." >&2
+  echo "       Set PYTHON=/path/to/python3.12 and run again." >&2
+  exit 1
+fi
+echo "using $PY ($("$PY" --version 2>&1))"
 
 "$PY" - <<'PYCHECK'
 import platform, sys
