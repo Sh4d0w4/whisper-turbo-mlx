@@ -31,7 +31,7 @@ CFG = None
 PAGE = """<!doctype html>
 <html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Trascrizione audio</title>
+<title>Audio transcription</title>
 <style>
  :root{color-scheme:dark}
  body{font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0;
@@ -49,15 +49,15 @@ PAGE = """<!doctype html>
  .row{display:flex;gap:10px;align-items:center;margin-top:14px}
 </style></head><body>
 <div class="card">
- <h1>Trascrizione audio/video</h1>
- <p class="hint">Trascrizione privata, gira sul Mac di casa. Carica un file e scarica testo + sottotitoli.</p>
- <div id="drop">Trascina qui il file, o tocca per sceglierlo<br><small>mp3 · m4a · wav · ogg · mp4</small></div>
+ <h1>Audio &amp; video transcription</h1>
+ <p class="hint">Private transcription, running on the Mac at home. Upload a file, download text and subtitles.</p>
+ <div id="drop">Drop a file here, or tap to choose one<br><small>mp3 · m4a · wav · ogg · mp4</small></div>
  <div class="row">
-   <label>Lingua
+   <label>Language
    <select id="lang">
-     <option value="auto">Rileva</option><option value="en">Inglese</option>
-     <option value="it">Italiano</option><option value="de">Tedesco</option>
-     <option value="fr">Francese</option><option value="es">Spagnolo</option>
+     <option value="auto">Detect</option><option value="en">English</option>
+     <option value="it">Italian</option><option value="de">German</option>
+     <option value="fr">French</option><option value="es">Spanish</option>
    </select></label>
  </div>
  <div id="bar"><i></i></div>
@@ -88,8 +88,8 @@ async function send(f){
   try {
     r = await fetch(base + "api/upload?name=" + encodeURIComponent(f.name) + "&lang=" + lang,
                     { method: "POST", body: f });
-  } catch (err) { msg.textContent = "Errore di rete."; return; }
-  if (!r.ok) { msg.textContent = "Errore: " + (await r.text()); return; }
+  } catch (err) { msg.textContent = "Error di rete."; return; }
+  if (!r.ok) { msg.textContent = "Error: " + (await r.text()); return; }
   const { id } = await r.json();
   fill.style.width = "25%";
   msg.textContent = "In coda...";
@@ -98,15 +98,15 @@ async function send(f){
     await new Promise(s => setTimeout(s, 2000));
     const j = await (await fetch(base + "api/job/" + id)).json();
     if (j.state === "running") { msg.textContent = "Trascrivo... " + fmt(j.elapsed); fill.style.width = "70%"; }
-    else if (j.state === "error") { msg.textContent = "Errore: " + j.error; fill.style.width = "0"; return; }
+    else if (j.state === "error") { msg.textContent = "Error: " + j.error; fill.style.width = "0"; return; }
     else if (j.state === "done") { break; }
     if (Date.now() - t0 > 4*3600*1000) { msg.textContent = "Timeout."; return; }
   }
   fill.style.width = "100%";
-  msg.textContent = "Fatto in " + fmt((Date.now()-t0)/1000) + ".";
+  msg.textContent = "Done in " + fmt((Date.now()-t0)/1000) + ".";
   msg.insertAdjacentHTML("beforeend",
-    '<a class="dl" href="' + base + "f/" + id + '/txt">Scarica testo (.txt)</a>' +
-    '<a class="dl" href="' + base + "f/" + id + '/srt">Scarica sottotitoli (.srt)</a>');
+    '<a class="dl" href="' + base + "f/" + id + '/txt">Download text (.txt)</a>' +
+    '<a class="dl" href="' + base + "f/" + id + '/srt">Download subtitles (.srt)</a>');
 }
 </script></body></html>"""
 
